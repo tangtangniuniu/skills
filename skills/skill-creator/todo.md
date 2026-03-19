@@ -1,0 +1,2 @@
+将文档《ARCHITECTURE.md》《SKILL_DEVELOPMENT_SPEC.md》中的流程图和架构图生成plantuml图或mermaid图添加在ascii码图后面，并且单独生成对应的drawio图放在单独xml文件中，drawio的xml导出png也用引用插入到markdown中
+
