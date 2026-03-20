@@ -37,6 +37,21 @@
   PRD      意图矩阵    架构文档     SKILL.md    quick_validate  benchmark   run_loop  .skill
 ```
 
+```mermaid
+flowchart LR
+  A[需求分析] --> B[意图建模] --> C[架构设计] --> D[实现编码] --> E[单元验证] --> F[集成评估] --> G[描述优化] --> H[发布]
+  A --> A1[PRD]
+  B --> B1[意图矩阵]
+  C --> C1[架构文档]
+  D --> D1[SKILL.md]
+  E --> E1[quick_validate]
+  F --> F1[benchmark]
+  G --> G1[run_loop]
+  H --> H1[.skill]
+```
+
+![drawio-流程图：开发生命周期总览](assets/diagrams/png/spec-01-lifecycle-overview.png)
+
 ### 1.1 阶段产出物清单
 
 | 阶段 | 产出物 | 格式 |
@@ -99,6 +114,19 @@ network-diag
     ├── 批量配置变更
     └── 固件版本检查
 ```
+
+```mermaid
+flowchart TD
+  ROOT[network-diag] --> T[故障诊断 troubleshoot]
+  ROOT --> A[配置审计 audit]
+  ROOT --> M[性能监控 monitor]
+  ROOT --> B[批量运维 batch]
+  T --> T1[连通性故障]
+  T --> T2[接口故障]
+  T --> T3[协议故障]
+```
+
+![drawio-结构图：意图分类树](assets/diagrams/png/spec-02-intent-classification-tree.png)
 
 ### 2.3 意图-工具路由决策表
 
@@ -172,6 +200,18 @@ network-diag
 │  scripts/log_analyzer.py    scripts/topology_renderer.py        │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+```mermaid
+flowchart TD
+  O[编排层 Orchestrator<br/>SKILL.md] --> C[CLI 工具代理]
+  O --> R[REST API 工具代理]
+  O --> G[GUI 工具代理]
+  C --> T[工具层 scripts/*.py]
+  R --> T
+  G --> T
+```
+
+![drawio-架构图：三层架构](assets/diagrams/png/spec-03-three-layer-architecture.png)
 
 ### 3.2 目录结构规范
 
@@ -522,6 +562,17 @@ Description 决定是否触发，SKILL.md 正文决定触发后如何路由。
              4. [analyzer] 综合所有数据 → 根因报告
 ```
 
+```mermaid
+flowchart TD
+  A[ping 目标] --> B{丢包率}
+  B -->|= 0%| C[问题已恢复，结束]
+  B -->|> 0%| D[traceroute]
+  D --> E[检查断点设备接口+路由表]
+  E --> F[analyzer 根因报告]
+```
+
+![drawio-流程图：顺序编排](assets/diagrams/png/spec-04-sequential-orchestration.png)
+
 #### 模式二：并行编排（无依赖）
 
 多个数据采集任务互不依赖时并行执行。
@@ -540,6 +591,20 @@ Description 决定是否触发，SKILL.md 正文决定触发后如何路由。
 全部完成后:
 └── [analyzer] 综合分析 → 健康报告
 ```
+
+```mermaid
+flowchart TD
+  P[并行启动] --> A[子代理A: 接口摘要]
+  P --> B[子代理B: CPU/内存]
+  P --> C[子代理C: 最近告警]
+  P --> D[子代理D: 流量Top-10]
+  A --> Z[analyzer 综合分析]
+  B --> Z
+  C --> Z
+  D --> Z
+```
+
+![drawio-流程图：并行编排](assets/diagrams/png/spec-05-parallel-orchestration.png)
 
 **SKILL.md 中的编排指令写法**：
 
@@ -584,6 +649,21 @@ Description 决定是否触发，SKILL.md 正文决定触发后如何路由。
 - 超过 50% 设备失败 → 告警用户可能存在网络大面积问题
 ```
 
+```mermaid
+flowchart TD
+  A[用户请求: 10台设备版本采集] --> B1[设备A show version]
+  A --> B2[设备B show version]
+  A --> BN[设备... show version]
+  A --> BJ[设备J show version]
+  B1 --> C[编排层汇聚]
+  B2 --> C
+  BN --> C
+  BJ --> C
+  C --> D[对比表格 + 标记不一致设备]
+```
+
+![drawio-流程图：扇出-汇聚](assets/diagrams/png/spec-06-fanout-merge.png)
+
 ### 6.4 子代理间通信规范
 
 子代理之间**不直接通信**。所有数据流经编排层。
@@ -597,6 +677,16 @@ Description 决定是否触发，SKILL.md 正文决定触发后如何路由。
   │ API 代理 │ ──→ 结构化结果 ──→ └──→ │ GUI 代理 │
   └─────────┘                         └─────────┘
 ```
+
+```mermaid
+flowchart LR
+  C[CLI 代理] -->|结构化结果| O[编排层]
+  A[API 代理] -->|结构化结果| O
+  O --> N[分析代理]
+  O --> G[GUI 代理]
+```
+
+![drawio-架构图：子代理通信](assets/diagrams/png/spec-07-agent-collaboration-architecture.png)
 
 **禁止**：子代理直接读取其他子代理的输出文件。
 **原因**：编排层需要对中间结果做验证、过滤、格式转换后再传递。
@@ -797,6 +887,22 @@ handle_error(
 - 分析阶段：不设超时，等待完成
 - 全局超时：整个诊断流程不超过 5 分钟，超时后用已有数据生成初步报告
 ```
+
+```mermaid
+flowchart TD
+  P[并行采集阶段] --> A[子代理A 完成]
+  P --> B[子代理B 完成]
+  P --> C[子代理C 完成]
+  P --> D[子代理D 超时]
+  A --> S[同步屏障]
+  B --> S
+  C --> S
+  D --> S
+  S --> J[判定: 3/4 完成，继续分析并标注缺失]
+  J --> Z[串行分析阶段 analyzer]
+```
+
+![drawio-流程图：同步屏障](assets/diagrams/png/spec-08-sync-barrier-flow.png)
 
 ### 8.4 并发控制
 
@@ -1095,6 +1201,15 @@ CLI 命令执行前读取：references/vendor_commands.md 中对应厂商章节
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
+```mermaid
+flowchart TD
+  P[表示层 Presentation] --> O[编排层 Orchestration]
+  O --> D[领域代理层 Domain]
+  D --> T[工具层 Tools]
+```
+
+![drawio-架构图：四层架构](assets/diagrams/png/spec-09-four-layer-architecture.png)
+
 ### 12.2 领域代理分类规范
 
 ```markdown
@@ -1182,6 +1297,19 @@ CLI 命令执行前读取：references/vendor_commands.md 中对应厂商章节
     └── 编排层向用户展示摘要 + 报告链接
 ```
 
+```mermaid
+flowchart LR
+  A[用户输入: Gi0/1 频繁 flap] --> B[意图识别 interface.port_flapping]
+  B --> C[生成诊断计划]
+  C --> D[并行数据采集<br/>interface/log/counters]
+  D --> E[同步屏障]
+  E --> F[analyzer 关联分析]
+  F --> G[gui-tools 可视化报告]
+  G --> H[呈现结果: 摘要+报告链接]
+```
+
+![drawio-流程图：跨域协作完整诊断](assets/diagrams/png/spec-10-cross-domain-diagnostic-flow.png)
+
 ### 12.4 可扩展性设计
 
 ```markdown
@@ -1250,6 +1378,15 @@ CLI 命令执行前读取：references/vendor_commands.md 中对应厂商章节
 │  ✓ 描述优化后复测                                   │
 └──────────────────────────────────────────────────┘
 ```
+
+```mermaid
+flowchart TD
+  L1[L1 结构验证 quick_validate] -->|通过| L2[L2 单代理验证]
+  L2 -->|通过| L3[L3 集成评估]
+  L3 -->|通过| L4[L4 触发评估]
+```
+
+![drawio-流程图：评估分层门禁](assets/diagrams/png/spec-11-evaluation-gates.png)
 
 ### 13.2 评估用例编写规范
 

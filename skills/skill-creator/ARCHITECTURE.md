@@ -12,6 +12,13 @@ Skill Creator 是一个用于创建、测试、评估和优化 Claude Code 技�
 意图捕获 → 技能草稿 → 测试用例 → 执行评估 → 人工审查 → 技能改进 → 描述优化 → 打包分发
 ```
 
+```mermaid
+flowchart LR
+  A[意图捕获] --> B[技能草稿] --> C[测试用例] --> D[执行评估] --> E[人工审查] --> F[技能改进] --> G[描述优化] --> H[打包分发]
+```
+
+![drawio-流程图：系统概述](assets/diagrams/png/arch-01-overview-lifecycle.png)
+
 ### 技术特征
 - **零外部依赖**：所有脚本仅使用 Python 标准库（json, argparse, subprocess, pathlib, re, zipfile, http.server, concurrent.futures 等）
 - **基于子进程的评估**：通过 `claude -p` CLI 进行评估，无需 API Key
@@ -97,6 +104,23 @@ skill-creator/
                     └──────────────────┘
 ```
 
+```mermaid
+flowchart TD
+  subgraph LOOP[迭代循环]
+    A[意图捕获] --> B[编写技能] --> C[编写测试] --> D[执行测试]
+    D --> E[with_skill]
+    D --> F[without_skill]
+    E --> G[评分聚合]
+    F --> G
+    G --> H[人工审查] --> I[反馈收集] --> J[技能改进]
+    J -. 重复直到满意 .-> B
+  end
+  G --> K[描述优化（可选）]
+  K --> L[打包分发]
+```
+
+![drawio-流程图：完整迭代流程](assets/diagrams/png/arch-02-iteration-loop.png)
+
 ### 3.2 评估执行管道
 
 ```
@@ -119,6 +143,21 @@ skill-creator/
      │         聚合触发结果 (trigger_rate)        │
      └──────────────────────────────────────────┘
 ```
+
+```mermaid
+flowchart TD
+  A[run_eval.py] --> B1[Query 1]
+  A --> B2[Query 2]
+  A --> BN[Query N]
+  B1 --> C1[claude -p 检测触发]
+  B2 --> C2[claude -p 检测触发]
+  BN --> CN[claude -p 检测触发]
+  C1 --> D[聚合触发结果 trigger_rate]
+  C2 --> D
+  CN --> D
+```
+
+![drawio-流程图：评估执行管道](assets/diagrams/png/arch-03-eval-pipeline.png)
 
 **触发检测机制**：`run_eval.py` 在 `.claude/commands/` 目录中创建临时命令文件，使技能出现在 Claude 的 `available_skills` 列表中。然后运行 `claude -p --include-partial-messages`，通过流式事件（`content_block_start`）检测技能是否被触发，而无需等待完整响应。
 
@@ -163,6 +202,19 @@ skill-creator/
               └───────────────────────┘
 ```
 
+```mermaid
+flowchart TD
+  A[run_loop.py] --> B[分割评估集 60%训练/40%测试]
+  B --> C[训练集评估 run_eval.py ×3]
+  C --> D[分析失败案例 improve_desc.py]
+  D --> E[测试集验证 run_eval.py ×3]
+  E --> F[记录最佳描述 按测试集得分]
+  F -. 下一轮迭代 .-> C
+  F --> G[输出 best_description 并生成 HTML 报告]
+```
+
+![drawio-流程图：描述优化循环](assets/diagrams/png/arch-04-description-optimization-loop.png)
+
 **防过拟合设计**：评估集按 `should_trigger` 标签进行分层抽样，60% 用于训练、40% 用于测试。最终选择基于测试集得分而非训练集得分。
 
 ---
@@ -188,6 +240,21 @@ Skill Creator 使用三个专用子代理，各自有独立的指令文件：
 输出: grading.json（断言结果 + 统计摘要 + 声明验证 + 评估反馈）
 ```
 
+```mermaid
+flowchart TD
+  A[输入：执行转录 + 输出文件 + 断言列表] --> B[Step 1: 阅读完整转录]
+  B --> C[Step 2: 检查输出文件]
+  C --> D[Step 3: 评估每个断言 PASS/FAIL]
+  D --> E[Step 4: 提取并验证隐含声明]
+  E --> F[Step 5: 读取 user_notes.md]
+  F --> G[Step 6: 评价评估用例质量]
+  G --> H[Step 7: 写入 grading.json]
+  H --> I[Step 8: 合并 metrics.json 和 timing.json]
+  I --> J[输出：grading.json]
+```
+
+![drawio-流程图：评分代理](assets/diagrams/png/arch-05-grader-workflow.png)
+
 **关键设计**：评分代理不仅评估预定义断言，还会主动提取输出中的隐含声明并验证，能捕捉断言遗漏的问题。同时会批判评估用例本身——如果某个断言过于宽松（错误输出也能通过），会主动指出。
 
 ### 4.2 比较代理 (Comparator)
@@ -205,6 +272,20 @@ Skill Creator 使用三个专用子代理，各自有独立的指令文件：
   │
 输出: comparison.json（胜者 + 推理 + 量规评分 + 质量评估）
 ```
+
+```mermaid
+flowchart TD
+  A[输入：输出 A + 输出 B + 任务描述] --> B[Step 1: 检查两份输出]
+  B --> C[Step 2: 理解任务要求]
+  C --> D[Step 3: 生成评分量规]
+  D --> E[Step 4: 按量规评分 1-5]
+  E --> F[Step 5: 检查断言]
+  F --> G[Step 6: 综合判定胜者]
+  G --> H[Step 7: 写入 comparison.json]
+  H --> I[输出：comparison.json]
+```
+
+![drawio-流程图：比较代理](assets/diagrams/png/arch-06-comparator-workflow.png)
 
 **盲测设计**：比较代理不知道哪个输出来自哪个技能版本，防止偏见。判断纯粹基于输出质量。
 
@@ -266,6 +347,15 @@ evals/evals.json ──────→ eval_metadata.json ──────→ 
   eval_review.html    generate_review.py ──────→ 交互式 HTML 查看器
   (触发评估审查)        (评审界面生成器)         (输出 + 基准测试可视化)
 ```
+
+```mermaid
+flowchart LR
+  A[evals/evals.json] --> B[eval_metadata.json] --> C[grading.json] --> D[aggregate_benchmark.py] --> E[benchmark.json]
+  F[eval_review.html] --> G[generate_review.py] --> H[交互式 HTML 查看器]
+  E --> H
+```
+
+![drawio-数据流图：评估与评审](assets/diagrams/png/arch-07-evaluation-dataflow.png)
 
 ### 5.3 JSON 数据格式速览
 
@@ -372,6 +462,14 @@ evals/evals.json ──────→ eval_metadata.json ──────→ 
 │  └────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────┘
 ```
+
+```mermaid
+flowchart TD
+  A[第一层：元数据<br/>name + description<br/>始终在上下文中] --> B[第二层：SKILL.md 正文<br/>触发时加载<br/>理想 &lt; 500 行]
+  B --> C[第三层：捆绑资源<br/>scripts + references + assets<br/>按需加载]
+```
+
+![drawio-架构图：三层加载模型](assets/diagrams/png/arch-08-three-layer-loading-model.png)
 
 **设计原理**：元数据用于触发决策（总是在上下文中），SKILL.md 正文在触发时加载（应保持精炼），大型资源按需加载（无大小限制）。这种渐进式披露减少了上下文窗口占用。
 
